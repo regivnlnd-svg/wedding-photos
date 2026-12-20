@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Galeri Momen</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    *{box-sizing:border-box}
+    body{margin:0;font-family:system-ui,sans-serif;background:#faf7f2;color:#2b2b2b;padding:16px}
+    header{text-align:center;margin-bottom:16px}
+    h1{font-size:22px;margin:4px 0}
+    .acara{color:#b08968;font-weight:600}
+    #jumlah{color:#666;font-size:14px;margin-top:4px}
+    .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
+    .grid img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:6px;cursor:pointer;background:#eee}
+    #muat{display:none;margin:16px auto;padding:12px 24px;border:0;border-radius:12px;
+      background:#b08968;color:#fff;font-size:15px;font-weight:600}
+    #pesan{text-align:center;color:#666;margin:30px 0}
+    #lb{display:none;position:fixed;inset:0;background:rgba(0,0,0,.92);z-index:9;
+      flex-direction:column;align-items:center;justify-content:center;padding:16px}
+    #lb img{max-width:100%;max-height:78vh;border-radius:8px}
+    #lb .aksi{margin-top:16px;display:flex;gap:12px}
+    #lb a,#lb button{padding:12px 22px;border-radius:12px;border:0;font-size:15px;
+      font-weight:600;text-decoration:none;background:#b08968;color:#fff}
+    #lb button{background:#444}
+  </style>
+</head>
+<body>
+  <header>
+    <div style="font-size:32px">🖼️</div>
+    <h1>Galeri Momen</h1>
+    <div class="acara" id="acara"></div>
+    <div id="jumlah"></div>
+  </header>
+
+  <div id="pesan">Memuat foto...</div>
+  <div class="grid" id="grid"></div>
+  <div style="text-align:center"><button id="muat">Muat lebih banyak</button></div>
+
+  <div id="lb">
+    <img id="lbimg" alt="">
+    <div class="aksi">
+      <a id="unduh" href="#">⬇ Unduh</a>
+      <button id="tutup">Tutup</button>
+    </div>
+  </div>
+
+  <script>
+    const db = supabase.createClient(
+      "https://abnknujdpejzwehwbxww.supabase.co",
+      "sb_publishable_42fLu4GzzWCTQ9ON7tnJqw_IBjOpUqD"
+    );
+
+    const mentah = new URLSearchParams(location.search).get("acara") || "";
+    const acara = mentah.toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 50);
+    const grid = document.getElementById("grid");
+    const pesan = document.getElementById("pesan");
+    const tombolMuat = document.getElementById("muat");
+    const jumlahEl = document.getElementById("jumlah");
+    const UKURAN = 60;
+    let offset = 0, total = 0;
+
+    if (!acara) {
+      pesan.textContent = "Link tidak valid. Tambahkan ?acara=nama-acara di link.";
+    } else {
+      document.getElementById("acara").textContent =
+        acara.split("-").filter(x => x).map(x => x[0].toUpperCase() + x.slice(1)).join(" ");
+      muat();
+    }
+
+    async function muat() {
+      tombolMuat.disabled = true;
+      const { data, error } = await db.storage.from("photos").list(acara, {
+        limit: UKURAN, offset: offset,
+        sortBy: { column: "created_at", order: "desc" }
+      });
+      tombolMuat.disabled = false;
+
+      if (error) { pesan.textContent = "Gagal memuat foto. Coba refresh."; console.error(error); return; }
+
+      const foto = (data || []).filter(f => f.name && f.id);
+      if (offset === 0 && foto.length === 0) { pesan.textContent = "Belum ada foto yang masuk."; return; }
+      pesan.style.display = "none";
+
+      foto.forEach(f => {
+        const path = acara + "/" + f.name;
+        const url = db.storage.from("photos").getPublicUrl(path).data.publicUrl;
+        const img = document.createElement("img");
+        img.src = url; img.loading = "lazy"; img.alt = "";
+        img.onclick = () => buka(path, url);
+        grid.appendChild(img);
+      });
+
+      total += foto.length;
+      offset += UKURAN;
+      jumlahEl.textContent = total + " foto";
+      tombolMuat.style.display = data.length === UKURAN ? "inline-block" : "none";
+    }
+    tombolMuat.onclick = muat;
+
+    const lb = document.getElementById("lb");
+    function buka(path, url) {
+      document.getElementById("lbimg").src = url;
+      document.getElementById("unduh").href =
+        db.storage.from("photos").getPublicUrl(path, { download: true }).data.publicUrl;
+      lb.style.display = "flex";
+    }
+    document.getElementById("tutup").onclick = () => { lb.style.display = "none"; };
+    lb.onclick = (e) => { if (e.target === lb) lb.style.display = "none"; };
+  </script>
+</body>
+</html>
