@@ -71,7 +71,6 @@
       info.textContent = input.files.length ? input.files.length + " foto dipilih" : "";
     };
 
-    // Kompres foto: sisi terpanjang maks 2000px, kualitas 0.82
     function kompres(file) {
       return new Promise((resolve) => {
         if (!file.type.startsWith("image/") || file.type === "image/gif") return resolve(file);
@@ -105,10 +104,12 @@
       bar.style.display = "block";
       isi.style.width = "0%";
       let berhasil = 0, gagal = 0;
+      const laporan = [];
 
       for (let i = 0; i < files.length; i++) {
         status.textContent = "Mengirim " + (i + 1) + " dari " + files.length + "...";
         const hasil = await kompres(files[i]);
+        laporan.push(Math.round(files[i].size / 1024) + " KB → " + Math.round(hasil.size / 1024) + " KB");
         const jenis = hasil.type || "image/jpeg";
         const ext = jenis === "image/png" ? "png" : jenis === "image/webp" ? "webp" : "jpg";
         const nama = acara + "/" + Date.now() + "-" + Math.random().toString(36).slice(2, 8) + "." + ext;
@@ -121,7 +122,7 @@
         ? berhasil + " foto terkirim, " + gagal + " gagal. Coba kirim ulang yang gagal."
         : "Selesai! " + berhasil + " foto terkirim. Terima kasih 🙏";
       input.value = "";
-      info.textContent = "";
+      info.textContent = "Ukuran: " + laporan.join(" | ");
       tombol.disabled = false;
     };
   </script>
