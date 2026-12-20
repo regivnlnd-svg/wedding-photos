@@ -4,12 +4,52 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Foto Pernikahan</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    body{font-family:sans-serif;text-align:center;padding:24px;max-width:480px;margin:auto}
+    button{padding:12px 24px;font-size:16px;border:0;border-radius:8px;background:#222;color:#fff}
+    button:disabled{opacity:.5}
+    #status{margin-top:20px;line-height:1.6}
+  </style>
 </head>
-<body style="font-family:sans-serif;text-align:center;padding:24px">
+<body>
   <h1>Bagikan Momenmu 📸</h1>
   <p>Pilih foto lalu kirim untuk pengantin.</p>
   <input type="file" id="foto" accept="image/*" multiple>
   <br><br>
-  <button onclick="alert('Nanti ini terhubung ke Supabase')">Kirim Foto</button>
+  <button id="kirim">Kirim Foto</button>
+  <div id="status"></div>
+
+  <script>
+    const db = supabase.createClient(
+      "https://abnknujdpejzwehwbxww.supabase.co",
+      "sb_publishable_42fLu4GzzWCTQ9ON7tnJqw_IBjOpUqD"
+    );
+
+    const input = document.getElementById("foto");
+    const tombol = document.getElementById("kirim");
+    const status = document.getElementById("status");
+
+    tombol.onclick = async () => {
+      const files = input.files;
+      if (!files.length) { status.textContent = "Pilih foto dulu ya."; return; }
+
+      tombol.disabled = true;
+      let berhasil = 0, gagal = 0;
+
+      for (let i = 0; i < files.length; i++) {
+        const f = files[i];
+        status.textContent = "Mengirim " + (i + 1) + " dari " + files.length + "...";
+        const ext = (f.name.split(".").pop() || "jpg").toLowerCase();
+        const nama = "tes/" + Date.now() + "-" + Math.random().toString(36).slice(2, 8) + "." + ext;
+        const { error } = await db.storage.from("photos").upload(nama, f, { contentType: f.type });
+        if (error) { gagal++; console.error(error); } else { berhasil++; }
+      }
+
+      status.textContent = "Selesai! " + berhasil + " foto terkirim" + (gagal ? ", " + gagal + " gagal." : ". Terima kasih 🙏");
+      input.value = "";
+      tombol.disabled = false;
+    };
+  </script>
 </body>
 </html>
