@@ -14,7 +14,7 @@
 </head>
 <body>
   <h1>Bagikan Momenmu 📸</h1>
-  <p>Pilih foto lalu kirim untuk pengantin.</p>
+  <p id="sub">Pilih foto lalu kirim untuk pengantin.</p>
   <input type="file" id="foto" accept="image/*" multiple>
   <br><br>
   <button id="kirim">Kirim Foto</button>
@@ -30,6 +30,15 @@
     const tombol = document.getElementById("kirim");
     const status = document.getElementById("status");
 
+    const acaraMentah = new URLSearchParams(location.search).get("acara") || "";
+    const acara = acaraMentah.toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 50);
+
+    if (!acara) {
+      document.getElementById("sub").textContent = "Link tidak valid. Silakan scan ulang QR code dari pengantin.";
+      input.disabled = true;
+      tombol.disabled = true;
+    }
+
     tombol.onclick = async () => {
       const files = input.files;
       if (!files.length) { status.textContent = "Pilih foto dulu ya."; return; }
@@ -41,7 +50,7 @@
         const f = files[i];
         status.textContent = "Mengirim " + (i + 1) + " dari " + files.length + "...";
         const ext = (f.name.split(".").pop() || "jpg").toLowerCase();
-        const nama = "tes/" + Date.now() + "-" + Math.random().toString(36).slice(2, 8) + "." + ext;
+        const nama = acara + "/" + Date.now() + "-" + Math.random().toString(36).slice(2, 8) + "." + ext;
         const { error } = await db.storage.from("photos").upload(nama, f, { contentType: f.type });
         if (error) { gagal++; console.error(error); } else { berhasil++; }
       }
