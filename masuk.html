@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Masuk - Bagikan Momen</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+  <style>
+    *{box-sizing:border-box}
+    body{margin:0;font-family:system-ui,sans-serif;background:#faf7f2;color:#2b2b2b;padding:20px}
+    .kartu{background:#fff;border-radius:20px;padding:22px;max-width:460px;margin:0 auto 16px;
+      box-shadow:0 4px 24px rgba(0,0,0,.08)}
+    h1{font-size:22px;margin:0 0 4px;text-align:center}
+    h2{font-size:17px;margin:0 0 10px}
+    p{color:#666;line-height:1.5}
+    input{width:100%;padding:12px;margin:6px 0;border:1px solid #ddd;border-radius:10px;font-size:16px}
+    button{padding:12px 16px;border:0;border-radius:10px;background:#b08968;color:#fff;
+      font-size:15px;font-weight:600;cursor:pointer}
+    button.abu{background:#555}
+    button:disabled{opacity:.5}
+    .baris{display:flex;gap:8px;margin-top:8px}
+    .baris button{flex:1}
+    #pesan{text-align:center;margin:10px 0;font-size:14px;color:#b04a3a;min-height:18px}
+    .acara{border-top:1px solid #eee;padding-top:14px;margin-top:14px}
+    .acara b{font-size:16px}
+    .acara a{color:#b08968;word-break:break-all;font-size:13px;display:block;margin:4px 0}
+    .qr{text-align:center;margin:10px 0}
+    .qr img{width:150px;height:150px}
+    .kecil{font-size:13px;color:#888}
+  </style>
+</head>
+<body>
+  <div class="kartu">
+    <div style="text-align:center;font-size:32px">💍</div>
+    <h1>Akun Pengantin</h1>
+    <div id="pesan"></div>
+
+    <div id="formLogin">
+      <p>Masuk atau daftar untuk membuat album foto pernikahanmu.</p>
+      <input type="email" id="email" placeholder="Email" autocomplete="email">
+      <input type="password" id="sandi" placeholder="Kata sandi (min. 6 karakter)" autocomplete="current-password">
+      <div class="baris">
+        <button id="masuk">Masuk</button>
+        <button id="daftar" class="abu">Daftar</button>
+      </div>
+    </div>
+
+    <div id="dasbor" style="display:none">
+      <div class="kecil" id="sapa"></div>
+      <h2 style="margin-top:12px">Buat acara baru</h2>
+      <input type="text" id="namaAcara" placeholder="Contoh: Andi & Sinta" maxlength="40">
+      <div class="baris">
+        <button id="buat">Buat Acara</button>
+        <button id="keluar" class="abu">Keluar</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="daftarAcara"></div>
+
+  <script>
+    const db = supabase.createClient(
+      "https://abnknujdpejzwehwbxww.supabase.co",
+      "sb_publishable_42fLu4GzzWCTQ9ON7tnJqw_IBjOpUqD"
+    );
+
+    const base = location.origin + location.pathname.replace(/masuk(\.html)?$/, "");
+    const $ = (id) => document.getElementById(id);
+    const pesan = (t) => { $("pesan").textContent = t || ""; };
+
+    $("masuk").onclick = async () => {
+      pesan("");
+      const { error } = await db.auth.signInWithPassword({ email: $("email").value.trim(), password: $("sandi").value });
+      if (error) pesan("Gagal masuk: email atau kata sandi salah.");
+    };
+
+    $("daftar").onclick = async () => {
+      pesan("");
+      const { error } = await db.auth.signUp({ email: $("email").value.trim(), password: $("sandi").value });
+      if (error) pesan("Gagal daftar: " + error.message);
+    };
+
+    $("keluar").onclick = () => db.auth.signOut();
+
+    function buatSlug(nama) {
+      const dasar = nama.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 30) || "acara";
+      const acak = Math.random().toString(36).slice(2, 6);
+      return dasar + "-" + acak;
+    }
+
+    $("buat").onclick = async () => {
+      const nama = $("namaAcara").value.trim();
+      if (!nama) { pesan("Isi nama acara dulu."); return; }
+      pesan("");
+      $("buat").disabled = true;
+      const { error } = await db.from("events").insert({ slug: buatSlug(nama), nama: nama });
+      $("buat").disabled = false;
+      if (error) { pesan("Gagal membuat acara: " + error.message); return; }
+      $("namaAcara").value = "";
+      muatAcara();
+    };
+
+    async function salin(teks, tombol) {
+      try { await navigator.clipboard.writeText(teks); tombol.textContent = "Tersalin ✓"; }
+      catch (e) { prompt("Salin link ini:", teks); }
+      setTimeout(() => { tombol.textContent = "Salin link"; }, 1500);
+    }
+
+    async function muatAcara() {
+      const { data, error } = await db.from("events").select("slug,nama").order("created_at", { ascending: false });
+      const wadah = $("daftarAcara");
+      wadah.innerHTML = "";
+      if (error) { pesan("Gagal memuat acara."); return; }
+
+      (data || []).forEach((a) => {
+        const linkUpload = base + "?acara=" + a.slug;
+        const linkGaleri = base + "galeri.html?acara=" + a.slug;
+
+        const k = document.createElement("div");
+        k.className = "kartu";
+
+        const judul = document.createElement("b");
+        judul.textContent = a.nama || a.slug;
+        k.appendChild(judul);
+
+        const l1 = document.createElement("div");
+        l1.className = "acara";
+        l1.innerHTML = "<div class='kecil'>Link untuk tamu (isi di QR)</div>";
+        const a1 = document.createElement("a"); a1.href = linkUpload; a1.textContent = linkUpload; a1.target = "_blank";
+        l1.appendChild(a1);
+        const s1 = document.createElement("button"); s1.textContent = "Salin link"; s1.onclick = () => salin(linkUpload, s1);
+        l1.appendChild(s1);
+        k.appendChild(l1);
+
+        const qr = qrcode(0, "M"); qr.addData(linkUpload); qr.make();
+        const qrUrl = qr.createDataURL(8, 2);
+        const q = document.createElement("div"); q.className = "qr";
+        const im = document.createElement("img"); im.src = qrUrl; im.alt = "QR";
+        q.appendChild(im);
+        const unduh = document.createElement("a"); unduh.href = qrUrl; unduh.download = "qr-" + a.slug + ".png";
+        unduh.textContent = "⬇ Unduh QR"; unduh.style.textAlign = "center";
+        q.appendChild(unduh);
+        k.appendChild(q);
+
+        const l2 = document.createElement("div");
+        l2.className = "acara";
+        l2.innerHTML = "<div class='kecil'>Galeri foto (khusus pengantin)</div>";
+        const a2 = document.createElement("a"); a2.href = linkGaleri; a2.textContent = linkGaleri; a2.target = "_blank";
+        l2.appendChild(a2);
+        const s2 = document.createElement("button"); s2.textContent = "Salin link"; s2.onclick = () => salin(linkGaleri, s2);
+        l2.appendChild(s2);
+        k.appendChild(l2);
+
+        wadah.appendChild(k);
+      });
+    }
+
+    function tampil(session) {
+      const masuk = !!session;
+      $("formLogin").style.display = masuk ? "none" : "block";
+      $("dasbor").style.display = masuk ? "block" : "none";
+      $("daftarAcara").innerHTML = "";
+      if (masuk) {
+        $("sapa").textContent = "Masuk sebagai " + session.user.email;
+        muatAcara();
+      }
+    }
+
+    db.auth.getSession().then(({ data }) => tampil(data.session));
+    db.auth.onAuthStateChange((evt, session) => {
+      if (evt === "SIGNED_IN" || evt === "SIGNED_OUT") tampil(session);
+    });
+  </script>
+</body>
+</html>
