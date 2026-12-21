@@ -14,15 +14,18 @@
     #jumlah{color:#666;font-size:14px;margin-top:4px}
     #peran{font-size:13px;color:#888;margin-top:6px}
     #peran a{color:#b08968}
-    .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
-    .grid img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:6px;cursor:pointer;background:#eee}
+    .grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;align-items:start;max-width:560px;margin:0 auto}
+    .item{background:#fff;border-radius:12px;padding:8px;box-shadow:0 2px 10px rgba(0,0,0,.07)}
+    .item img{width:100%;height:auto;display:block;border-radius:8px;cursor:pointer;background:#eee}
+    .nama{font-size:13px;font-weight:600;margin:6px 2px 2px;color:#5a4632}
+    .item audio{width:100%;height:36px;margin-top:4px}
     #muat{display:none;margin:16px auto;padding:12px 24px;border:0;border-radius:12px;
       background:#b08968;color:#fff;font-size:15px;font-weight:600}
     #pesan{text-align:center;color:#666;margin:30px 0}
     #lb{display:none;position:fixed;inset:0;background:rgba(0,0,0,.92);z-index:9;
       flex-direction:column;align-items:center;justify-content:center;padding:16px}
-    #lb img{max-width:100%;max-height:75vh;border-radius:8px}
-    #lb .aksi{margin-top:16px;display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+    #lb img{max-width:100%;max-height:78vh;border-radius:8px}
+    #lb .aksi{margin-top:14px;display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
     #lb a,#lb button{padding:12px 20px;border-radius:12px;border:0;font-size:15px;
       font-weight:600;text-decoration:none;background:#b08968;color:#fff}
     #tutup{background:#444!important}
@@ -58,6 +61,7 @@
       "https://abnknujdpejzwehwbxww.supabase.co",
       "sb_publishable_42fLu4GzzWCTQ9ON7tnJqw_IBjOpUqD"
     );
+    const bucket = db.storage.from("photos");
 
     const mentah = new URLSearchParams(location.search).get("acara") || "";
     const acara = mentah.toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 50);
@@ -65,10 +69,23 @@
     const pesan = document.getElementById("pesan");
     const tombolMuat = document.getElementById("muat");
     const jumlahEl = document.getElementById("jumlah");
-    const UKURAN = 60;
+    const UKURAN = 40;
     let offset = 0, total = 0, pemilik = false;
-    const gambar = {};
-    let pathAktif = null;
+    const vnPeta = {};
+    const kartu = {};
+    let aktif = null;
+
+    function judul(slug) {
+      const b = slug.split("-").filter(x => x);
+      if (b.length > 1 && b[b.length - 1].length === 4) b.pop();
+      return b.map(x => x[0].toUpperCase() + x.slice(1)).join(" ");
+    }
+    function dasarNama(n) { return n.replace(/\.[^.]+$/, ""); }
+    function namaTamu(n) {
+      const d = dasarNama(n);
+      if (d.indexOf("__") === -1) return "";
+      return d.split("__")[1].split("-").filter(x => x).map(x => x[0].toUpperCase() + x.slice(1)).join(" ");
+    }
 
     async function cekPemilik() {
       const { data: s } = await db.auth.getSession();
@@ -82,46 +99,71 @@
       peran.textContent = pemilik ? "Mode pemilik: kamu bisa menghapus foto" : "Masuk, tapi ini bukan acaramu";
     }
 
+    async function muatVN() {
+      const { data } = await bucket.list(acara + "/vn", { limit: 1000 });
+      (data || []).forEach(f => { if (f.id) vnPeta[dasarNama(f.name)] = f.name; });
+    }
+
     async function mulai() {
       if (!acara) {
         pesan.textContent = "Link tidak valid. Tambahkan ?acara=nama-acara di link.";
         return;
       }
-      document.getElementById("acara").textContent =
-        acara.split("-").filter(x => x).map(x => x[0].toUpperCase() + x.slice(1)).join(" ");
+      document.getElementById("acara").textContent = judul(acara);
       await cekPemilik();
+      await muatVN();
       muat();
     }
     mulai();
 
     async function muat() {
       tombolMuat.disabled = true;
-      const { data, error } = await db.storage.from("photos").list(acara, {
+      const { data, error } = await bucket.list(acara, {
         limit: UKURAN, offset: offset,
         sortBy: { column: "created_at", order: "desc" }
       });
       tombolMuat.disabled = false;
-
       if (error) { pesan.textContent = "Gagal memuat foto. Coba refresh."; console.error(error); return; }
 
-      const foto = (data || []).filter(f => f.name && f.id);
+      const semua = data || [];
+      const foto = semua.filter(f => f.name && f.id);
       if (offset === 0 && foto.length === 0) { pesan.textContent = "Belum ada foto yang masuk."; return; }
       pesan.style.display = "none";
 
       foto.forEach(f => {
         const path = acara + "/" + f.name;
-        const url = db.storage.from("photos").getPublicUrl(path).data.publicUrl;
+        const url = bucket.getPublicUrl(path).data.publicUrl;
+        const dasar = dasarNama(f.name);
+        const vnNama = vnPeta[dasar];
+
+        const k = document.createElement("div");
+        k.className = "item";
+
         const img = document.createElement("img");
         img.src = url; img.loading = "lazy"; img.alt = "";
         img.onclick = () => buka(path, url);
-        gambar[path] = img;
-        grid.appendChild(img);
+        k.appendChild(img);
+
+        const nm = namaTamu(f.name);
+        if (nm) {
+          const t = document.createElement("div");
+          t.className = "nama"; t.textContent = nm;
+          k.appendChild(t);
+        }
+        if (vnNama) {
+          const a = document.createElement("audio");
+          a.controls = true; a.preload = "none";
+          a.src = bucket.getPublicUrl(acara + "/vn/" + vnNama).data.publicUrl;
+          k.appendChild(a);
+        }
+        kartu[path] = { el: k, vn: vnNama ? acara + "/vn/" + vnNama : null };
+        grid.appendChild(k);
       });
 
       total += foto.length;
       offset += UKURAN;
-      jumlahEl.textContent = total + " foto";
-      tombolMuat.style.display = data.length === UKURAN ? "inline-block" : "none";
+      jumlahEl.textContent = total + " kiriman";
+      tombolMuat.style.display = semua.length === UKURAN ? "inline-block" : "none";
     }
     tombolMuat.onclick = muat;
 
@@ -130,18 +172,17 @@
     const tombolHapus = document.getElementById("hapus");
 
     function buka(path, url) {
-      pathAktif = path;
+      aktif = path;
       lbpesan.textContent = "";
       document.getElementById("lbimg").src = url;
-      document.getElementById("unduh").href =
-        db.storage.from("photos").getPublicUrl(path, { download: true }).data.publicUrl;
+      document.getElementById("unduh").href = bucket.getPublicUrl(path, { download: true }).data.publicUrl;
       tombolHapus.style.display = pemilik ? "inline-block" : "none";
       tombolHapus.disabled = false;
       lb.style.display = "flex";
     }
 
     tombolHapus.onclick = async () => {
-      if (!pathAktif) return;
+      if (!aktif) return;
       if (tombolHapus.dataset.yakin !== "1") {
         tombolHapus.dataset.yakin = "1";
         tombolHapus.textContent = "Yakin hapus? Tekan lagi";
@@ -149,7 +190,9 @@
         return;
       }
       tombolHapus.disabled = true;
-      const { data, error } = await db.storage.from("photos").remove([pathAktif]);
+      const daftar = [aktif];
+      if (kartu[aktif] && kartu[aktif].vn) daftar.push(kartu[aktif].vn);
+      const { data, error } = await bucket.remove(daftar);
       tombolHapus.dataset.yakin = "";
       tombolHapus.textContent = "🗑 Hapus";
       if (error || !data || data.length === 0) {
@@ -157,10 +200,10 @@
         tombolHapus.disabled = false;
         return;
       }
-      if (gambar[pathAktif]) gambar[pathAktif].remove();
-      delete gambar[pathAktif];
+      if (kartu[aktif]) kartu[aktif].el.remove();
+      delete kartu[aktif];
       total = Math.max(0, total - 1);
-      jumlahEl.textContent = total + " foto";
+      jumlahEl.textContent = total + " kiriman";
       lb.style.display = "none";
     };
 
