@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bagikan Momen</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    *{box-sizing:border-box}
+    body{margin:0;font-family:system-ui,sans-serif;background:#faf7f2;color:#2b2b2b;
+      min-height:100vh;display:flex;align-items:center;justify-content:center;padding:16px}
+    .kartu{background:#fff;border-radius:20px;padding:22px 18px;width:100%;max-width:420px;
+      text-align:center;box-shadow:0 4px 24px rgba(0,0,0,.08)}
+    h1{font-size:22px;margin:6px 0}
+    .acara{color:#b08968;font-weight:600;margin-bottom:4px}
+    p{color:#666;line-height:1.5;margin:6px 0 14px}
+    input[type=text]{width:100%;padding:13px;border:1px solid #ddd;border-radius:12px;font-size:16px;margin-bottom:12px}
+    button{width:100%;padding:14px;font-size:16px;font-weight:600;border:0;border-radius:12px;
+      background:#b08968;color:#fff;cursor:pointer;margin-top:8px}
+    button.abu{background:#666}
+    button:disabled{opacity:.5}
+    section{display:none}
+    section.aktif{display:block}
+    .kotak{position:relative;width:100%;aspect-ratio:780/720;background:#000;border-radius:14px;overflow:hidden}
+    .kotak video{width:100%;height:100%;object-fit:cover}
+    #kilat{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none;transition:opacity .25s}
+    #hitung{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+      font-size:90px;color:#fff;font-weight:700;text-shadow:0 2px 12px rgba(0,0,0,.6)}
+    #info{margin:10px 0 0;font-weight:600}
+    .mini{display:flex;gap:8px;justify-content:center;margin-top:10px}
+    .mini canvas{width:70px;height:65px;border-radius:8px;object-fit:cover;border:2px solid #eee}
+    #strip{width:100%;max-width:260px;border-radius:8px;box-shadow:0 2px 14px rgba(0,0,0,.2)}
+    .pilih{display:flex;gap:8px;margin:12px 0 4px}
+    .pilih button{margin:0;padding:10px 4px;font-size:13px;background:#eee;color:#444}
+    .pilih button.on{background:#b08968;color:#fff}
+    #pesan{color:#b04a3a;min-height:18px;margin-top:10px;font-size:14px}
+  </style>
+</head>
+<body>
+<div class="kartu">
+  <div style="font-size:34px">📸</div>
+  <h1>Bagikan Momenmu</h1>
+  <div class="acara" id="acara"></div>
+
+  <section id="s-nama">
+    <p id="sub">Tulis namamu, lalu ambil 2 foto untuk pengantin.</p>
+    <input type="text" id="nama" placeholder="Namamu" maxlength="20">
+    <button id="mulai">Buka Kamera</button>
+  </section>
+
+  <section id="s-kamera">
+    <div class="kotak">
+      <video id="video" playsinline muted autoplay></video>
+      <div id="hitung"></div>
+      <div id="kilat"></div>
+    </div>
+    <div id="info">Foto 1 dari 2</div>
+    <div class="mini" id="mini"></div>
+    <button id="jepret">📷 Jepret</button>
+    <button class="abu" id="balik">Balik kamera</button>
+  </section>
+
+  <section id="s-bingkai">
+    <canvas id="strip"></canvas>
+    <div class="pilih" id="pilih"></div>
+    <button id="kirim">Kirim ke Pengantin</button>
+    <button class="abu" id="ulang">Foto ulang</button>
+  </section>
+
+  <section id="s-selesai">
+    <div style="font-size:48px">🎉</div>
+    <h1>Terkirim!</h1>
+    <p>Terima kasih sudah ikut mengabadikan momen ini.</p>
+  </section>
+
+  <div id="pesan"></div>
+</div>
+
+<script>
+  const db = supabase.createClient(
+    "https://abnknujdpejzwehwbxww.supabase.co",
+    "sb_publishable_42fLu4GzzWCTQ9ON7tnJqw_IBjOpUqD"
+  );
+  const $ = (id) => document.getElementById(id);
+  const pesan = (t) => { $("pesan").textContent = t || ""; };
+
+  const mentah = new URLSearchParams(location.search).get("acara") || "";
+  const acara = mentah.toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 50);
+  const kunciKirim = "sudah-kirim-" + acara;
+
+  const bagian = acara.split("-").filter(x => x);
+  if (bagian.length > 1 && bagian[bagian.length - 1].length === 4) bagian.pop();
+  const judulAcara = bagian.map(x => x[0].toUpperCase() + x.slice(1)).join(" ");
+  $("acara").textContent = judulAcara;
+
+  function tampil(id) {
+    document.querySelectorAll("section").forEach(s => s.classList.remove("aktif"));
+    $(id).classList.add("aktif");
+    pesan("");
+  }
+
+  let nama = "", fotos = [], stream = null, facing = "user", tema = 0;
+
+  // Cek link dan jatah kirim
+  let sudah = false;
+  try { sudah = localStorage.getItem(kunciKirim) === "1"; } catch (e) {}
+  if (!acara) {
+    $("sub").textContent = "Link tidak valid. Silakan scan ulang QR code dari pengantin.";
+    $("nama").style.display = "none"; $("mulai").style.display = "none";
+    tampil("s-nama");
+  } else if (sudah) {
+    $("sub").textContent = "Kamu sudah mengirim foto untuk acara ini. Terima kasih! 🙏";
+    $("nama").style.display = "none"; $("mulai").style.display = "none";
+    tampil("s-nama");
+  } else {
+    tampil("s-nama");
+  }
+
+  // ---------- Kamera ----------
+  async function bukaKamera() {
+    tutupKamera();
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: facing }, width: { ideal: 1280 }, height: { ideal: 960 } },
+        audio: false
+      });
+      const v = $("video");
+      v.srcObject = stream;
+      await v.play();
+      v.style.transform = facing === "user" ? "scaleX(-1)" : "none";
+    } catch (e) {
+      pesan("Kamera tidak bisa dibuka. Izinkan akses kamera di Chrome, lalu muat ulang halaman.");
+    }
+  }
+  function tutupKamera() {
+    if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+  }
+
+  $("mulai").onclick = () => {
+    const n = $("nama").value.trim();
+    if (!n) { pesan("Isi namamu dulu ya."); return; }
+    nama = n; fotos = [];
+    perbaruiInfo();
+    tampil("s-kamera");
+    bukaKamera();
+  };
+
+  $("balik").onclick = () => { facing = facing === "user" ? "environment" : "user"; bukaKamera(); };
+
+  function perbaruiInfo() {
+    $("info").textContent = "Foto " + (fotos.length + 1) + " dari 2";
+    const mini = $("mini"); mini.innerHTML = "";
+    fotos.forEach(c => {
+      const k = document.createElement("canvas");
+      k.width = 140; k.height = 130;
+      k.getContext("2d").drawImage(c, 0, 0, 140, 130);
+      mini.appendChild(k);
+    });
+  }
+
+  const SW = 780, SH = 720;
+  function ambilFrame() {
+    const v = $("video");
+    const vw = v.videoWidth, vh = v.videoHeight;
+    const c = document.createElement("canvas");
+    c.width = SW; c.height = SH;
+    const x = c.getContext("2d");
+    const r = Math.max(SW / vw, SH / vh);
+    const dw = vw * r, dh = vh * r;
+    if (facing === "user") { x.translate(SW, 0); x.scale(-1, 1); }
+    x.drawImage(v, (SW - dw) / 2, (SH - dh) / 2, dw, dh);
+    return c;
+  }
+
+  let sibuk = false;
+  $("jepret").onclick = async () => {
+    if (sibuk || !stream) return;
+    sibuk = true;
+    for (let i = 3; i >= 1; i--) { $("hitung").textContent = i; await new Promise(r => setTimeout(r, 800)); }
+    $("hitung").textContent = "";
+    $("kilat").style.opacity = 1;
+    fotos.push(ambilFrame());
+    setTimeout(() => { $("kilat").style.opacity = 0; }, 150);
+    sibuk = false;
+    if (fotos.length >= 2) {
+      tutupKamera();
+      siapkanBingkai();
+    } else {
+      perbaruiInfo();
+    }
+  };
+
+  // ---------- Bingkai ----------
+  const W = 900, H = 1850;
+  const SLOT = [[60, 100], [60, 870]];
+  const NAMA_TEMA = ["Polaroid", "Tiket Merah", "Bunga"];
+
+  function bunga(x, cx, cy, r, warna, tengah) {
+    x.fillStyle = warna;
+    for (let i = 0; i < 6; i++) {
+      const a = i * Math.PI / 3;
+      x.beginPath(); x.arc(cx + Math.cos(a) * r, cy + Math.sin(a) * r, r * 0.8, 0, 7); x.fill();
+    }
+    x.fillStyle = tengah;
+    x.beginPath(); x.arc(cx, cy, r * 0.7, 0, 7); x.fill();
+  }
+
+  function tulis(x, teks, y, ukuran, warna, gaya) {
+    x.fillStyle = warna; x.textAlign = "center";
+    let s = ukuran;
+    do { x.font = gaya.replace("{s}", s); s -= 2; } while (x.measureText(teks).width > 760 && s > 20);
+    x.fillText(teks, W / 2, y);
+  }
+
+  function tanggal() {
+    return new Date().toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" });
+  }
+
+  function gambarStrip() {
+    const c = $("strip");
+    c.width = W; c.height = H;
+    const x = c.getContext("2d");
+
+    if (tema === 0) {
+      x.fillStyle = "#f5eee1"; x.fillRect(0, 0, W, H);
+      x.strokeStyle = "#d8cbb5"; x.lineWidth = 6; x.strokeRect(20, 20, W - 40, H - 40);
+      fotos.forEach((f, i) => {
+        x.fillStyle = "#fff"; x.fillRect(SLOT[i][0] - 14, SLOT[i][1] - 14, SW + 28, SH + 28);
+        x.drawImage(f, SLOT[i][0], SLOT[i][1]);
+      });
+      tulis(x, nama, 1700, 76, "#5a4632", "italic {s}px Georgia, serif");
+      tulis(x, judulAcara, 1765, 36, "#8a7156", "{s}px Georgia, serif");
+      tulis(x, tanggal(), 1815, 26, "#a99478", "{s}px Georgia, serif");
+    } else if (tema === 1) {
+      x.fillStyle = "#7b1e2b"; x.fillRect(0, 0, W, H);
+      x.fillStyle = "rgba(0,0,0,.08)";
+      for (let i = 0; i < W; i += 8) x.fillRect(i, 0, 3, H);
+      x.fillStyle = "#f3e8d6";
+      x.beginPath(); x.roundRect(30, 30, W - 60, H - 60, 40); x.fill();
+      fotos.forEach((f, i) => x.drawImage(f, SLOT[i][0], SLOT[i][1]));
+      x.fillStyle = "#7b1e2b";
+      x.beginPath(); x.arc(30, 1640, 30, 0, 7); x.fill();
+      x.beginPath(); x.arc(W - 30, 1640, 30, 0, 7); x.fill();
+      x.fillStyle = "#c9a98c";
+      for (let i = 80; i < W - 80; i += 24) { x.beginPath(); x.arc(i, 1640, 4, 0, 7); x.fill(); }
+      tulis(x, judulAcara.toUpperCase(), 1705, 40, "#7b1e2b", "{s}px Georgia, serif");
+      tulis(x, nama, 1775, 66, "#7b1e2b", "italic {s}px Georgia, serif");
+      tulis(x, tanggal(), 1815, 24, "#a5636d", "{s}px Georgia, serif");
+    } else {
+      x.fillStyle = "#fbe3e8"; x.fillRect(0, 0, W, H);
+      x.strokeStyle = "#e8a5b5"; x.lineWidth = 6; x.setLineDash([22, 14]);
+      x.strokeRect(24, 24, W - 48, H - 48); x.setLineDash([]);
+      fotos.forEach((f, i) => {
+        x.fillStyle = "#fff"; x.fillRect(SLOT[i][0] - 12, SLOT[i][1] - 12, SW + 24, SH + 24);
+        x.drawImage(f, SLOT[i][0], SLOT[i][1]);
+      });
+      bunga(x, 70, 70, 26, "#f4a7b9", "#fff3c4");
+      bunga(x, W - 70, 70, 26, "#f7c6d0", "#fff3c4");
+      bunga(x, 90, 835, 22, "#f7c6d0", "#fff3c4");
+      bunga(x, W - 90, 835, 22, "#f4a7b9", "#fff3c4");
+      bunga(x, 70, H - 70, 26, "#f7c6d0", "#fff3c4");
+      bunga(x, W - 70, H - 70, 26, "#f4a7b9", "#fff3c4");
+      tulis(x, nama, 1700, 76, "#a14b62", "italic {s}px Georgia, serif");
+      tulis(x, judulAcara, 1765, 36, "#c27688", "{s}px Georgia, serif");
+      tulis(x, tanggal(), 1815, 26, "#d79aa9", "{s}px Georgia, serif");
+    }
+  }
+
+  function siapkanBingkai() {
+    const p = $("pilih"); p.innerHTML = "";
+    NAMA_TEMA.forEach((n, i) => {
+      const b = document.createElement("button");
+      b.textContent = n; if (i === tema) b.className = "on";
+      b.onclick = () => { tema = i; gambarStrip(); [...p.children].forEach((e, j) => e.className = j === i ? "on" : ""); };
+      p.appendChild(b);
+    });
+    gambarStrip();
+    tampil("s-bingkai");
+  }
+
+  $("ulang").onclick = () => { fotos = []; perbaruiInfo(); tampil("s-kamera"); bukaKamera(); };
+
+  // ---------- Kirim ----------
+  $("kirim").onclick = async () => {
+    const tombol = $("kirim");
+    tombol.disabled = true; tombol.textContent = "Mengirim...";
+    pesan("");
+    const blob = await new Promise(r => $("strip").toBlob(r, "image/jpeg", 0.88));
+    const slugNama = nama.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 20) || "tamu";
+    const path = acara + "/" + Date.now() + "-" + Math.random().toString(36).slice(2, 6) + "__" + slugNama + ".jpg";
+    const { error } = await db.storage.from("photos").upload(path, blob, { contentType: "image/jpeg" });
+    tombol.disabled = false; tombol.textContent = "Kirim ke Pengantin";
+    if (error) {
+      console.error(error);
+      const m = (error.message || "").toLowerCase();
+      if (m.includes("kuota")) pesan("Maaf, album ini sudah penuh.");
+      else if (m.includes("berakhir")) pesan("Maaf, album ini sudah berakhir.");
+      else if (m.includes("terdaftar")) pesan("Link acara tidak dikenali.");
+      else pesan("Gagal mengirim. Cek sinyal lalu coba lagi.");
+      return;
+    }
+    try { localStorage.setItem(kunciKirim, "1"); } catch (e) {}
+    tampil("s-selesai");
+  };
+</script>
+</body>
+</html>
