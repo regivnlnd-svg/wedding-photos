@@ -18,6 +18,7 @@
     button{width:100%;padding:14px;font-size:16px;font-weight:600;border:0;border-radius:12px;
       background:#b08968;color:#fff;cursor:pointer;margin-top:8px}
     button.abu{background:#666}
+    button.merah{background:#b04a3a}
     button:disabled{opacity:.5}
     section{display:none}
     section.aktif{display:block}
@@ -33,6 +34,9 @@
     .pilih{display:flex;gap:8px;margin:12px 0 4px}
     .pilih button{margin:0;padding:10px 4px;font-size:13px;background:#eee;color:#444}
     .pilih button.on{background:#b08968;color:#fff}
+    #vnbox{margin-top:14px;padding-top:12px;border-top:1px solid #eee}
+    #vnbox .judul{font-size:14px;color:#666}
+    #vnputar{display:none;width:100%;margin-top:8px}
     #pesan{color:#b04a3a;min-height:18px;margin-top:10px;font-size:14px}
   </style>
 </head>
@@ -63,6 +67,14 @@
   <section id="s-bingkai">
     <canvas id="strip"></canvas>
     <div class="pilih" id="pilih"></div>
+
+    <div id="vnbox">
+      <div class="judul">Mau kirim ucapan suara? (boleh dilewati)</div>
+      <button class="abu" id="rekam">🎤 Rekam ucapan (maks 30 detik)</button>
+      <audio id="vnputar" controls></audio>
+      <button class="abu" id="vnhapus" style="display:none">Hapus rekaman</button>
+    </div>
+
     <button id="kirim">Kirim ke Pengantin</button>
     <button class="abu" id="ulang">Foto ulang</button>
   </section>
@@ -71,6 +83,7 @@
     <div style="font-size:48px">🎉</div>
     <h1>Terkirim!</h1>
     <p>Terima kasih sudah ikut mengabadikan momen ini.</p>
+    <p id="catatan" style="color:#b04a3a"></p>
   </section>
 
   <div id="pesan"></div>
@@ -101,7 +114,6 @@
 
   let nama = "", fotos = [], stream = null, facing = "user", tema = 0;
 
-  // Cek link dan jatah kirim
   let sudah = false;
   try { sudah = localStorage.getItem(kunciKirim) === "1"; } catch (e) {}
   if (!acara) {
@@ -278,20 +290,86 @@
     tampil("s-bingkai");
   }
 
-  $("ulang").onclick = () => { fotos = []; perbaruiInfo(); tampil("s-kamera"); bukaKamera(); };
+  $("ulang").onclick = () => { hapusVN(); fotos = []; perbaruiInfo(); tampil("s-kamera"); bukaKamera(); };
+
+  // ---------- Rekam VN ----------
+  const MAKS_DETIK = 30;
+  let rec = null, potongan = [], vnBlob = null, vnStream = null, vnTimer = null, vnDetik = 0;
+
+  if (!window.MediaRecorder || !navigator.mediaDevices) { $("vnbox").style.display = "none"; }
+
+  function pilihMime() {
+    const daftar = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg"];
+    for (const m of daftar) { if (MediaRecorder.isTypeSupported(m)) return m; }
+    return "";
+  }
+
+  function hapusVN() {
+    if (rec && rec.state !== "inactive") { rec.onstop = null; try { rec.stop(); } catch (e) {} }
+    if (vnStream) { vnStream.getTracks().forEach(t => t.stop()); vnStream = null; }
+    clearInterval(vnTimer);
+    rec = null; vnBlob = null; potongan = [];
+    $("vnputar").style.display = "none"; $("vnputar").removeAttribute("src");
+    $("vnhapus").style.display = "none";
+    $("rekam").style.display = "block";
+    $("rekam").textContent = "🎤 Rekam ucapan (maks 30 detik)";
+    $("rekam").className = "abu";
+  }
+
+  function berhentiRekam() {
+    clearInterval(vnTimer);
+    if (rec && rec.state !== "inactive") rec.stop();
+  }
+
+  $("rekam").onclick = async () => {
+    if (rec && rec.state === "recording") { berhentiRekam(); return; }
+    pesan("");
+    try {
+      vnStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch (e) {
+      pesan("Mikrofon tidak bisa dipakai. Izinkan akses mikrofon, atau lewati ucapan suara.");
+      return;
+    }
+    const mime = pilihMime();
+    rec = mime ? new MediaRecorder(vnStream, { mimeType: mime }) : new MediaRecorder(vnStream);
+    potongan = [];
+    rec.ondataavailable = (e) => { if (e.data && e.data.size) potongan.push(e.data); };
+    rec.onstop = () => {
+      vnBlob = new Blob(potongan, { type: rec.mimeType || mime || "audio/webm" });
+      if (vnStream) { vnStream.getTracks().forEach(t => t.stop()); vnStream = null; }
+      $("vnputar").src = URL.createObjectURL(vnBlob);
+      $("vnputar").style.display = "block";
+      $("vnhapus").style.display = "block";
+      $("rekam").style.display = "none";
+    };
+    rec.start();
+    vnDetik = 0;
+    $("rekam").className = "merah";
+    $("rekam").textContent = "⏹ Berhenti (0:00)";
+    vnTimer = setInterval(() => {
+      vnDetik++;
+      $("rekam").textContent = "⏹ Berhenti (0:" + String(vnDetik).padStart(2, "0") + ")";
+      if (vnDetik >= MAKS_DETIK) berhentiRekam();
+    }, 1000);
+  };
+
+  $("vnhapus").onclick = hapusVN;
 
   // ---------- Kirim ----------
   $("kirim").onclick = async () => {
     const tombol = $("kirim");
+    if (rec && rec.state === "recording") { pesan("Tekan Berhenti dulu untuk mengakhiri rekaman."); return; }
     tombol.disabled = true; tombol.textContent = "Mengirim...";
     pesan("");
+
     const blob = await new Promise(r => $("strip").toBlob(r, "image/jpeg", 0.88));
     const slugNama = nama.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 20) || "tamu";
-    const path = acara + "/" + Date.now() + "-" + Math.random().toString(36).slice(2, 6) + "__" + slugNama + ".jpg";
-    const { error } = await db.storage.from("photos").upload(path, blob, { contentType: "image/jpeg" });
-    tombol.disabled = false; tombol.textContent = "Kirim ke Pengantin";
+    const dasar = Date.now() + "-" + Math.random().toString(36).slice(2, 6) + "__" + slugNama;
+    const { error } = await db.storage.from("photos").upload(acara + "/" + dasar + ".jpg", blob, { contentType: "image/jpeg" });
+
     if (error) {
       console.error(error);
+      tombol.disabled = false; tombol.textContent = "Kirim ke Pengantin";
       const m = (error.message || "").toLowerCase();
       if (m.includes("kuota")) pesan("Maaf, album ini sudah penuh.");
       else if (m.includes("berakhir")) pesan("Maaf, album ini sudah berakhir.");
@@ -299,7 +377,21 @@
       else pesan("Gagal mengirim. Cek sinyal lalu coba lagi.");
       return;
     }
+
+    // Foto sudah masuk. Tandai supaya tidak kirim dua kali.
     try { localStorage.setItem(kunciKirim, "1"); } catch (e) {}
+
+    // Kirim VN (jika ada), disimpan di subfolder vn/ dengan nama dasar yang sama
+    let catatan = "";
+    if (vnBlob && vnBlob.size > 0) {
+      const tipe = (vnBlob.type || "audio/webm").split(";")[0];
+      const ext = tipe.includes("mp4") ? "m4a" : tipe.includes("ogg") ? "ogg" : "webm";
+      const { error: e2 } = await db.storage.from("photos")
+        .upload(acara + "/vn/" + dasar + "." + ext, vnBlob, { contentType: tipe });
+      if (e2) { console.error(e2); catatan = "Foto terkirim, tapi ucapan suara gagal terkirim."; }
+    }
+    $("catatan").textContent = catatan;
+    tombol.disabled = false; tombol.textContent = "Kirim ke Pengantin";
     tampil("s-selesai");
   };
 </script>
