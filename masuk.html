@@ -114,7 +114,7 @@
       if (error) { pesan("Gagal memuat acara."); return; }
 
       (data || []).forEach((a) => {
-        const linkUpload = base + "?acara=" + a.slug;
+        const linkUpload = base + "kamera.html?acara=" + a.slug;
         const linkGaleri = base + "galeri.html?acara=" + a.slug;
 
         const k = document.createElement("div");
