@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Admin - Bagikan Momen</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    *{box-sizing:border-box}
+    body{margin:0;font-family:system-ui,sans-serif;background:#faf7f2;color:#2b2b2b;padding:16px}
+    h1{font-size:22px;text-align:center;margin:4px 0 12px}
+    #pesan{text-align:center;color:#b04a3a;margin:10px 0;min-height:18px}
+    .kartu{background:#fff;border-radius:16px;padding:16px;max-width:480px;margin:0 auto 12px;
+      box-shadow:0 2px 12px rgba(0,0,0,.07)}
+    .kartu b{font-size:16px}
+    .kecil{font-size:13px;color:#888;word-break:break-all}
+    label{display:block;font-size:13px;color:#666;margin-top:10px}
+    input{width:100%;padding:10px;border:1px solid #ddd;border-radius:10px;font-size:15px;margin-top:4px}
+    .baris{display:flex;gap:8px}
+    .baris>div{flex:1}
+    button{margin-top:12px;width:100%;padding:12px;border:0;border-radius:10px;background:#b08968;
+      color:#fff;font-size:15px;font-weight:600;cursor:pointer}
+    button:disabled{opacity:.5}
+  </style>
+</head>
+<body>
+  <h1>Admin Acara</h1>
+  <div id="pesan"></div>
+  <div id="daftar"></div>
+
+  <script>
+    const db = supabase.createClient(
+      "https://abnknujdpejzwehwbxww.supabase.co",
+      "sb_publishable_42fLu4GzzWCTQ9ON7tnJqw_IBjOpUqD"
+    );
+    const $ = (id) => document.getElementById(id);
+
+    function keInput(iso) {
+      const d = new Date(iso);
+      const p = (n) => String(n).padStart(2, "0");
+      return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate());
+    }
+
+    async function mulai() {
+      const { data: s } = await db.auth.getSession();
+      if (!s.session) { $("pesan").innerHTML = '<a href="masuk.html">Login dulu lewat halaman masuk</a>'; return; }
+
+      const { data: adm } = await db.from("admins").select("user_id");
+      if (!adm || !adm.length) { $("pesan").textContent = "Akun ini bukan admin."; return; }
+
+      const { data, error } = await db.from("events")
+        .select("slug,nama,kuota,berlaku_sampai").order("created_at", { ascending: false });
+      if (error) { $("pesan").textContent = "Gagal memuat: " + error.message; return; }
+      if (!data.length) { $("pesan").textContent = "Belum ada acara."; return; }
+
+      data.forEach((a) => {
+        const k = document.createElement("div");
+        k.className = "kartu";
+
+        const judul = document.createElement("b");
+        judul.textContent = a.nama || a.slug;
+        const kode = document.createElement("div");
+        kode.className = "kecil";
+        kode.textContent = a.slug;
+
+        const baris = document.createElement("div");
+        baris.className = "baris";
+        const d1 = document.createElement("div");
+        d1.innerHTML = "<label>Kuota foto</label>";
+        const inKuota = document.createElement("input");
+        inKuota.type = "number"; inKuota.min = "0"; inKuota.value = a.kuota;
+        d1.appendChild(inKuota);
+        const d2 = document.createElement("div");
+        d2.innerHTML = "<label>Aktif sampai</label>";
+        const inTgl = document.createElement("input");
+        inTgl.type = "date"; inTgl.value = keInput(a.berlaku_sampai);
+        d2.appendChild(inTgl);
+        baris.appendChild(d1); baris.appendChild(d2);
+
+        const tombol = document.createElement("button");
+        tombol.textContent = "Simpan";
+        tombol.onclick = async () => {
+          tombol.disabled = true;
+          const akhir = new Date(inTgl.value + "T23:59:59");
+          const { data: hasil, error: e } = await db.from("events")
+            .update({ kuota: parseInt(inKuota.value, 10), berlaku_sampai: akhir.toISOString() })
+            .eq("slug", a.slug).select();
+          tombol.disabled = false;
+          tombol.textContent = (e || !hasil || !hasil.length) ? "Gagal, coba lagi" : "Tersimpan ✓";
+          setTimeout(() => { tombol.textContent = "Simpan"; }, 1800);
+        };
+
+        k.appendChild(judul); k.appendChild(kode); k.appendChild(baris); k.appendChild(tombol);
+        $("daftar").appendChild(k);
+      });
+    }
+    mulai();
+  </script>
+</body>
+</html>
