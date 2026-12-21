@@ -12,6 +12,8 @@
     h1{font-size:22px;margin:4px 0}
     .acara{color:#b08968;font-weight:600}
     #jumlah{color:#666;font-size:14px;margin-top:4px}
+    #peran{font-size:13px;color:#888;margin-top:6px}
+    #peran a{color:#b08968}
     .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
     .grid img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:6px;cursor:pointer;background:#eee}
     #muat{display:none;margin:16px auto;padding:12px 24px;border:0;border-radius:12px;
@@ -19,11 +21,13 @@
     #pesan{text-align:center;color:#666;margin:30px 0}
     #lb{display:none;position:fixed;inset:0;background:rgba(0,0,0,.92);z-index:9;
       flex-direction:column;align-items:center;justify-content:center;padding:16px}
-    #lb img{max-width:100%;max-height:78vh;border-radius:8px}
-    #lb .aksi{margin-top:16px;display:flex;gap:12px}
-    #lb a,#lb button{padding:12px 22px;border-radius:12px;border:0;font-size:15px;
+    #lb img{max-width:100%;max-height:75vh;border-radius:8px}
+    #lb .aksi{margin-top:16px;display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+    #lb a,#lb button{padding:12px 20px;border-radius:12px;border:0;font-size:15px;
       font-weight:600;text-decoration:none;background:#b08968;color:#fff}
-    #lb button{background:#444}
+    #tutup{background:#444!important}
+    #hapus{background:#b04a3a!important;display:none}
+    #lbpesan{color:#fff;margin-top:10px;font-size:14px;min-height:18px}
   </style>
 </head>
 <body>
@@ -32,6 +36,7 @@
     <h1>Galeri Momen</h1>
     <div class="acara" id="acara"></div>
     <div id="jumlah"></div>
+    <div id="peran"></div>
   </header>
 
   <div id="pesan">Memuat foto...</div>
@@ -42,8 +47,10 @@
     <img id="lbimg" alt="">
     <div class="aksi">
       <a id="unduh" href="#">⬇ Unduh</a>
+      <button id="hapus">🗑 Hapus</button>
       <button id="tutup">Tutup</button>
     </div>
+    <div id="lbpesan"></div>
   </div>
 
   <script>
@@ -59,15 +66,33 @@
     const tombolMuat = document.getElementById("muat");
     const jumlahEl = document.getElementById("jumlah");
     const UKURAN = 60;
-    let offset = 0, total = 0;
+    let offset = 0, total = 0, pemilik = false;
+    const gambar = {};
+    let pathAktif = null;
 
-    if (!acara) {
-      pesan.textContent = "Link tidak valid. Tambahkan ?acara=nama-acara di link.";
-    } else {
+    async function cekPemilik() {
+      const { data: s } = await db.auth.getSession();
+      const peran = document.getElementById("peran");
+      if (!s.session) {
+        peran.innerHTML = '<a href="masuk.html">Masuk sebagai pemilik acara</a>';
+        return;
+      }
+      const { data } = await db.from("events").select("slug").eq("slug", acara);
+      pemilik = !!(data && data.length);
+      peran.textContent = pemilik ? "Mode pemilik: kamu bisa menghapus foto" : "Masuk, tapi ini bukan acaramu";
+    }
+
+    async function mulai() {
+      if (!acara) {
+        pesan.textContent = "Link tidak valid. Tambahkan ?acara=nama-acara di link.";
+        return;
+      }
       document.getElementById("acara").textContent =
         acara.split("-").filter(x => x).map(x => x[0].toUpperCase() + x.slice(1)).join(" ");
+      await cekPemilik();
       muat();
     }
+    mulai();
 
     async function muat() {
       tombolMuat.disabled = true;
@@ -89,6 +114,7 @@
         const img = document.createElement("img");
         img.src = url; img.loading = "lazy"; img.alt = "";
         img.onclick = () => buka(path, url);
+        gambar[path] = img;
         grid.appendChild(img);
       });
 
@@ -100,12 +126,44 @@
     tombolMuat.onclick = muat;
 
     const lb = document.getElementById("lb");
+    const lbpesan = document.getElementById("lbpesan");
+    const tombolHapus = document.getElementById("hapus");
+
     function buka(path, url) {
+      pathAktif = path;
+      lbpesan.textContent = "";
       document.getElementById("lbimg").src = url;
       document.getElementById("unduh").href =
         db.storage.from("photos").getPublicUrl(path, { download: true }).data.publicUrl;
+      tombolHapus.style.display = pemilik ? "inline-block" : "none";
+      tombolHapus.disabled = false;
       lb.style.display = "flex";
     }
+
+    tombolHapus.onclick = async () => {
+      if (!pathAktif) return;
+      if (tombolHapus.dataset.yakin !== "1") {
+        tombolHapus.dataset.yakin = "1";
+        tombolHapus.textContent = "Yakin hapus? Tekan lagi";
+        setTimeout(() => { tombolHapus.dataset.yakin = ""; tombolHapus.textContent = "🗑 Hapus"; }, 3000);
+        return;
+      }
+      tombolHapus.disabled = true;
+      const { data, error } = await db.storage.from("photos").remove([pathAktif]);
+      tombolHapus.dataset.yakin = "";
+      tombolHapus.textContent = "🗑 Hapus";
+      if (error || !data || data.length === 0) {
+        lbpesan.textContent = "Gagal menghapus. Pastikan kamu login sebagai pemilik acara.";
+        tombolHapus.disabled = false;
+        return;
+      }
+      if (gambar[pathAktif]) gambar[pathAktif].remove();
+      delete gambar[pathAktif];
+      total = Math.max(0, total - 1);
+      jumlahEl.textContent = total + " foto";
+      lb.style.display = "none";
+    };
+
     document.getElementById("tutup").onclick = () => { lb.style.display = "none"; };
     lb.onclick = (e) => { if (e.target === lb) lb.style.display = "none"; };
   </script>
